@@ -325,7 +325,10 @@ const cleanEssid = (essid) => {
 }
 
 watch(() => terminalOutput.value, (newLines) => {
-  if (newLines.length <= lastProcessedIndex.value) return
+  if (newLines.length <= lastProcessedIndex.value) {
+    if (newLines.length < lastProcessedIndex.value) lastProcessedIndex.value = 0
+    return
+  }
 
   const linesToProcess = newLines.slice(lastProcessedIndex.value)
   lastProcessedIndex.value = newLines.length
