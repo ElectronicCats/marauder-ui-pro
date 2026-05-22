@@ -5,13 +5,14 @@
       <button @click="startWardrive('wardrive -serial')" class="btn btn-primary">WiFi Wardrive</button>
       <button @click="sendCommand('stopscan')" class="btn btn-danger">Stop</button>
       <div class="flex-1"></div>
+      <span v-if="dialect" class="text-xs font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700">
+        {{ dialect.sourceFormat }} {{ dialect.sourceVersion }}
+      </span>
       <span class="text-sm text-zinc-500 font-mono">{{ entries.length }} networks mapped</span>
-      
       <button @click="exportCsv" :disabled="entries.length === 0"
         class="btn btn-accent" :class="{ 'opacity-50 cursor-not-allowed': entries.length === 0 }">
         Export CSV
       </button>
-
       <button
         @click="uploadToPlatform"
         :disabled="uploadDisabled"
@@ -21,13 +22,11 @@
       >
         {{ uploadLoading ? 'Uploading…' : 'Upload to platform' }}
       </button>
-
       <button @click="clearData" class="btn">Clear</button>
     </div>
     <p v-if="uploadMessage" class="text-sm mb-2 font-mono" :class="uploadMessageClass">
       {{ uploadMessage }}
     </p>
-
     <!-- Map View -->
     <div class="h-1/2 min-h-[300px]">
       <GpsMap 
@@ -45,7 +44,7 @@
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold w-10 md:w-12 text-zinc-400">#</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">MAC</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">SSID/Name</th>
-            <th class="hidden md:table-cell px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">Auth</th>
+            <th class="hidden md:table-cell px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">Security</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold w-10 md:w-12 text-zinc-400">Ch</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold w-12 md:w-16 text-zinc-400">RSSI</th>
             <th class="hidden sm:table-cell px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">Lat</th>
@@ -64,11 +63,11 @@
             <td class="px-2 py-1 font-mono text-zinc-500 text-[10px] md:text-xs">{{ i + 1 }}</td>
             <td class="px-2 py-1 font-mono text-zinc-400 text-[10px] md:text-xs">{{ e.mac }}</td>
             <td class="px-2 py-1 font-medium text-zinc-200 text-xs">{{ e.ssid || '-' }}</td>
-            <td class="hidden md:table-cell px-2 py-1 text-zinc-400 text-[10px]">{{ e.auth }}</td>
+            <td class="hidden md:table-cell px-2 py-1 text-zinc-400 text-[10px]">{{ e.security }}</td>
             <td class="px-2 py-1 font-mono text-zinc-400 text-[10px] md:text-xs">{{ e.channel }}</td>
             <td class="px-2 py-1 font-mono text-emerald-500 text-[10px] md:text-xs">{{ e.rssi }}</td>
-            <td class="hidden sm:table-cell px-2 py-1 font-mono text-zinc-400 text-[10px]">{{ e.lat }}</td>
-            <td class="hidden sm:table-cell px-2 py-1 font-mono text-zinc-400 text-[10px]">{{ e.lon }}</td>
+            <td class="hidden sm:table-cell px-2 py-1 font-mono text-zinc-400 text-[10px]">{{ e.latitude }}</td>
+            <td class="hidden sm:table-cell px-2 py-1 font-mono text-zinc-400 text-[10px]">{{ e.longitude }}</td>
             <td class="hidden lg:table-cell px-2 py-1 text-[10px]" :class="e.type === 'WIFI' ? 'text-cyan-400' : 'text-violet-400'">
               {{ e.type }}
             </td>
@@ -86,26 +85,29 @@ import { useAuth } from '../composables/useAuth'
 import { buildWardriveCsvBlob, wardriveCsvFileName, buildWardriveCsvFile } from '../utils/wardriveCsv'
 import { uploadWardriveFiles } from '../utils/platformUpload'
 import GpsMap from './GpsMap.vue'
+import { parseWardriveMetaLine, parseWardriveColumnHeader, parseWardriveRow, wardriveEntryKey } from '../utils/wardriveParser'
+import { DEFAULT_MAPPING_14 } from '../utils/wardriveSchema'
 
 const { sendCommand, terminalOutput } = useSerialConnection()
 const { getToken, isAuthenticated } = useAuth()
 
 const entries = ref([])
-const csvHeader = ref('')
-const csvColumnHeader = ref('')
+const dialect = ref(null)
+const columnMapping = ref(null)
 const lastProcessedIndex = ref(0)
 const syncLoading = ref(false)
+const entryKeys = ref(new Set())
 
 const latestCoords = computed(() => {
   if (entries.value.length === 0) return { lat: null, lon: null }
   const last = entries.value[entries.value.length - 1]
-  return { lat: parseFloat(last.lat), lon: parseFloat(last.lon) }
+  return { lat: parseFloat(last.latitude), lon: parseFloat(last.longitude) }
 })
 
 const mapPoints = computed(() => {
   return entries.value.map(e => ({
-    lat: parseFloat(e.lat),
-    lon: parseFloat(e.lon),
+    lat: parseFloat(e.latitude),
+    lon: parseFloat(e.longitude),
     label: `${e.ssid || e.mac} (CH${e.channel}, ${e.rssi}dBm)`,
     type: e.type
   }))
@@ -144,31 +146,10 @@ const startWardrive = async (command) => {
 
 const clearData = () => {
   entries.value = []
-  csvHeader.value = ''
-  csvColumnHeader.value = ''
+  entryKeys.value = new Set()
+  dialect.value = null
+  columnMapping.value = null
   uploadMessage.value = ''
-}
-
-const parseWardriveRow = (plain) => {
-  const parts = plain.split(',')
-  if (parts.length < 11) return null
-
-  const mac = parts[0].trim()
-  if (!/^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(mac)) return null
-
-  return {
-    mac,
-    ssid: parts[1] || '',
-    auth: parts[2] || '',
-    firstSeen: parts[3] || '',
-    channel: parts[4] || '-',
-    rssi: parts[5] || '',
-    lat: parts[6] || '',
-    lon: parts[7] || '',
-    alt: parts[8] || '',
-    accuracy: parts[9] || '',
-    type: parts[10]?.trim() || ''
-  }
 }
 
 watch(() => terminalOutput.value, (newLines) => {
@@ -181,21 +162,24 @@ watch(() => terminalOutput.value, (newLines) => {
   lastProcessedIndex.value = newLines.length
 
   linesToProcess.forEach(line => {
-    const plain = line.replace(/<[^>]+>/g, '').trim()
-    if (!plain) return
-
-    if (plain.startsWith('WigleWifi-1.4')) {
-      csvHeader.value = plain
+    const meta = parseWardriveMetaLine(line)
+    if (meta) {
+      dialect.value = meta
       return
     }
 
-    if (plain.startsWith('MAC,SSID,AuthMode')) {
-      csvColumnHeader.value = plain
+    const mapping = parseWardriveColumnHeader(line)
+    if (mapping) {
+      columnMapping.value = mapping
       return
     }
 
-    const entry = parseWardriveRow(plain)
+    const entry = parseWardriveRow(line, columnMapping.value ?? DEFAULT_MAPPING_14, dialect.value)
     if (entry) {
+      const key = wardriveEntryKey(entry)
+      if (entryKeys.value.has(key)) return
+
+      entryKeys.value.add(key)
       entries.value = [...entries.value, entry]
     }
   })
@@ -204,7 +188,7 @@ watch(() => terminalOutput.value, (newLines) => {
 const exportCsv = () => {
   if (entries.value.length === 0) return
 
-  const blob = buildWardriveCsvBlob(entries.value, csvHeader.value, csvColumnHeader.value)
+  const blob = buildWardriveCsvBlob(entries.value, dialect.value)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -221,7 +205,7 @@ const uploadToPlatform = async () => {
   uploadLoading.value = true
 
   try {
-    const file = buildWardriveCsvFile(entries.value, csvHeader.value, csvColumnHeader.value)
+    const file = buildWardriveCsvFile(entries.value, dialect.value)
     const token = getToken()
     await uploadWardriveFiles([file], token)
     uploadOk.value = true

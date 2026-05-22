@@ -13,7 +13,6 @@ const tokenRef = ref(readStoredToken())
 /** FastAPI / DRF style errors: detail string | {loc,msg}[] */
 export function formatApiErrorMessage (data) {
   if (!data || typeof data !== 'object') return null
-  
   // 1. Check for standard 'detail'
   const d = data.detail
   if (typeof d === 'string') return d
@@ -38,7 +37,6 @@ export function formatApiErrorMessage (data) {
     })
   
   if (fieldErrors.length > 0) return fieldErrors.join(' | ')
-
   if (d != null && typeof d === 'object' && typeof d.msg === 'string') return d.msg
   if (typeof data.message === 'string') return data.message
   if (typeof data.error === 'string') return data.error
