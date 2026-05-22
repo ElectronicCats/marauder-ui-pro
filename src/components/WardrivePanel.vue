@@ -6,6 +6,9 @@
       <button @click="startWardrive('btwardrive')" class="btn btn-primary">BLE Wardrive</button>
       <button @click="sendCommand('stopscan')" class="btn btn-danger">Stop</button>
       <div class="flex-1"></div>
+      <span v-if="dialect" class="text-xs font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700">
+        {{ dialect.sourceFormat }} {{ dialect.sourceVersion }}
+      </span>
       <span class="text-sm text-zinc-500 font-mono">{{ entries.length }} networks</span>
       <button @click="exportCsv" :disabled="entries.length === 0"
         class="btn btn-accent" :class="{ 'opacity-50 cursor-not-allowed': entries.length === 0 }">
@@ -34,7 +37,7 @@
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold w-12 text-zinc-400">#</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">MAC</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">SSID/Name</th>
-            <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">Auth</th>
+            <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">Security</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold w-12 text-zinc-400">Ch</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold w-16 text-zinc-400">RSSI</th>
             <th class="px-2 py-2 text-left border-b border-zinc-800 font-bold text-zinc-400">Lat</th>
@@ -53,11 +56,11 @@
             <td class="px-2 py-1 font-mono text-zinc-500">{{ i + 1 }}</td>
             <td class="px-2 py-1 font-mono text-zinc-400">{{ e.mac }}</td>
             <td class="px-2 py-1 font-medium text-zinc-200">{{ e.ssid || '-' }}</td>
-            <td class="px-2 py-1 text-zinc-400 text-xs">{{ e.auth }}</td>
+            <td class="px-2 py-1 text-zinc-400 text-xs">{{ e.security }}</td>
             <td class="px-2 py-1 font-mono text-zinc-400">{{ e.channel }}</td>
             <td class="px-2 py-1 font-mono text-emerald-500">{{ e.rssi }}</td>
-            <td class="px-2 py-1 font-mono text-zinc-400">{{ e.lat }}</td>
-            <td class="px-2 py-1 font-mono text-zinc-400">{{ e.lon }}</td>
+            <td class="px-2 py-1 font-mono text-zinc-400">{{ e.latitude }}</td>
+            <td class="px-2 py-1 font-mono text-zinc-400">{{ e.longitude }}</td>
             <td class="px-2 py-1 text-xs" :class="e.type === 'WIFI' ? 'text-cyan-400' : 'text-violet-400'">
               {{ e.type }}
             </td>
@@ -74,14 +77,17 @@ import { useSerialConnection } from '../utils/serialConnection'
 import { useAuth } from '../composables/useAuth'
 import { buildWardriveCsvBlob, wardriveCsvFileName, buildWardriveCsvFile } from '../utils/wardriveCsv'
 import { uploadWardriveFiles } from '../utils/platformUpload'
+import { parseWardriveMetaLine, parseWardriveColumnHeader, parseWardriveRow, wardriveEntryKey } from '../utils/wardriveParser'
+import { DEFAULT_MAPPING_14 } from '../utils/wardriveSchema'
 
 const { sendCommand, terminalOutput } = useSerialConnection()
 const { getToken, isAuthenticated } = useAuth()
 
 const entries = ref([])
-const csvHeader = ref('')
-const csvColumnHeader = ref('')
+const dialect = ref(null)
+const columnMapping = ref(null)
 const lastProcessedIndex = ref(0)
+const entryKeys = ref(new Set())
 
 const uploadLoading = ref(false)
 const uploadMessage = ref('')
@@ -116,34 +122,10 @@ const startWardrive = async (command) => {
 
 const clearData = () => {
   entries.value = []
-  csvHeader.value = ''
-  csvColumnHeader.value = ''
+  entryKeys.value = new Set()
+  dialect.value = null
+  columnMapping.value = null
   uploadMessage.value = ''
-}
-
-const parseWardriveRow = (plain) => {
-  // CSV format: MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,Lat,Lon,Alt,Accuracy,Type
-  // BLE format: MAC,,AuthMode,FirstSeen,0,RSSI,Lat,Lon,Alt,Accuracy,BLE
-  const parts = plain.split(',')
-  if (parts.length < 11) return null
-
-  const mac = parts[0].trim()
-  // Validate MAC format
-  if (!/^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(mac)) return null
-
-  return {
-    mac,
-    ssid: parts[1] || '',
-    auth: parts[2] || '',
-    firstSeen: parts[3] || '',
-    channel: parts[4] || '-',
-    rssi: parts[5] || '',
-    lat: parts[6] || '',
-    lon: parts[7] || '',
-    alt: parts[8] || '',
-    accuracy: parts[9] || '',
-    type: parts[10]?.trim() || ''
-  }
 }
 
 watch(() => terminalOutput.value, (newLines) => {
@@ -156,24 +138,24 @@ watch(() => terminalOutput.value, (newLines) => {
   lastProcessedIndex.value = newLines.length
 
   linesToProcess.forEach(line => {
-    const plain = line.replace(/<[^>]+>/g, '').trim()
-    if (!plain) return
-
-    // Capture Wigle header
-    if (plain.startsWith('WigleWifi-1.4')) {
-      csvHeader.value = plain
+    const meta = parseWardriveMetaLine(line)
+    if (meta) {
+      dialect.value = meta
       return
     }
 
-    // Capture column header
-    if (plain.startsWith('MAC,SSID,AuthMode')) {
-      csvColumnHeader.value = plain
+    const mapping = parseWardriveColumnHeader(line)
+    if (mapping) {
+      columnMapping.value = mapping
       return
     }
 
-    // Parse data rows
-    const entry = parseWardriveRow(plain)
+    const entry = parseWardriveRow(line, columnMapping.value ?? DEFAULT_MAPPING_14, dialect.value)
     if (entry) {
+      const key = wardriveEntryKey(entry)
+      if (entryKeys.value.has(key)) return
+
+      entryKeys.value.add(key)
       entries.value = [...entries.value, entry]
     }
   })
@@ -182,7 +164,7 @@ watch(() => terminalOutput.value, (newLines) => {
 const exportCsv = () => {
   if (entries.value.length === 0) return
 
-  const blob = buildWardriveCsvBlob(entries.value, csvHeader.value, csvColumnHeader.value)
+  const blob = buildWardriveCsvBlob(entries.value, dialect.value)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -199,7 +181,7 @@ const uploadToPlatform = async () => {
   uploadLoading.value = true
 
   try {
-    const file = buildWardriveCsvFile(entries.value, csvHeader.value, csvColumnHeader.value)
+    const file = buildWardriveCsvFile(entries.value, dialect.value)
     const token = getToken()
     await uploadWardriveFiles([file], token)
     uploadOk.value = true
