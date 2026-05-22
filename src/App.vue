@@ -472,7 +472,7 @@ const sendCommand = async (cmd) => {
 const toggleDemoMode = () => {
   isDemoMode.value = !isDemoMode.value
 
-  serialConnection.isDemoMode = isDemoMode.value
+  serialConnection.isDemoMode.value = isDemoMode.value
   if (isDemoMode.value) {
     // Initialize demo data
     serialConnection.terminalOutput.value = generateDemoTerminalOutput()
