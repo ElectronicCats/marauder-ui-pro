@@ -15,6 +15,48 @@
         </button>
 
         <span class="hidden sm:inline text-sm text-zinc-400">Status:</span>
+        
+        <!-- Serial Connection Settings Dropdown -->
+        <div v-if="!serialConnection.isConnected.value" class="relative">
+          <button @click="showSettings = !showSettings" class="btn text-sm px-2 py-1.5 flex items-center justify-center gap-1 border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.43l-1.003.828c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.43l1.004-.827c.292-.24.437-.613.43-.991a6.936 6.936 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+            </svg>
+            <span>Config</span>
+          </button>
+          
+          <div v-if="showSettings" class="absolute right-0 mt-2 w-52 bg-zinc-900 border border-zinc-800 rounded shadow-xl p-3 z-50 flex flex-col gap-3 text-xs">
+            <div class="flex flex-col gap-1">
+              <span class="text-zinc-500 font-bold uppercase tracking-wider text-[9px]">Baud Rate</span>
+              <select v-model="serialConnection.baudRateSetting.value" class="input-field w-full text-xs py-1 px-2 bg-zinc-950 text-zinc-100 border-zinc-800 rounded h-8">
+                <option :value="9600">9600</option>
+                <option :value="19200">19200</option>
+                <option :value="38400">38400</option>
+                <option :value="57600">57600</option>
+                <option :value="115200">115200</option>
+                <option :value="230400">230400</option>
+                <option :value="460800">460800</option>
+                <option :value="921600">921600</option>
+              </select>
+            </div>
+            
+            <div class="flex items-center justify-between border-t border-zinc-800 pt-2">
+              <span class="text-zinc-400">DTR Signal</span>
+              <input type="checkbox" v-model="serialConnection.dtrSetting.value" class="rounded bg-zinc-950 border-zinc-800 text-emerald-500 focus:ring-0 focus:ring-offset-0 cursor-pointer" />
+            </div>
+
+            <div class="flex items-center justify-between">
+              <span class="text-zinc-400">RTS Signal</span>
+              <input type="checkbox" v-model="serialConnection.rtsSetting.value" class="rounded bg-zinc-950 border-zinc-800 text-emerald-500 focus:ring-0 focus:ring-offset-0 cursor-pointer" />
+            </div>
+
+            <p class="text-[9px] text-zinc-500 italic mt-1 leading-normal">
+              * Native USB CDC usually needs DTR: ON, RTS: OFF. External bridges (CH340/CP210) usually need DTR: OFF, RTS: OFF.
+            </p>
+          </div>
+        </div>
+
         <button @click="handleConnect" v-if="!serialConnection.isConnected.value"
           class="btn btn-primary text-sm px-3 py-1.5">
           Connect
@@ -118,6 +160,7 @@ import { generateDemoData, generateDemoTerminalOutput } from './utils/demoData'
 
 const isDemoMode = ref(false)
 const demoUpdateInterval = ref(null)
+const showSettings = ref(false)
 
 // State for right content view alternation
 const rightContentView = ref('ap')
@@ -536,6 +579,7 @@ const executeWorkflow = async (steps) => {
 }
 
 const handleConnect = async () => {
+  showSettings.value = false
   console.log('Attempting to connect...')
   try {
     await serialConnection.connect()

@@ -7,6 +7,9 @@ const isConnected = ref(false)
 const terminalOutput = ref([])
 const isDemoMode = ref(false)
 const activeCommand = ref(null)
+const baudRateSetting = ref(115200)
+const dtrSetting = ref(true)
+const rtsSetting = ref(false)
 let buffer = ''
 let keepReading = false
 
@@ -41,9 +44,17 @@ export const useSerialConnection = () => {
       port.value = await navigator.serial.requestPort()
       console.log('Port selected:', port.value)
 
-      console.log('Opening port...')
-      await port.value.open({ baudRate: 115200 })
+      console.log(`Opening port with baudRate: ${baudRateSetting.value}...`)
+      await port.value.open({ baudRate: baudRateSetting.value })
       console.log('Port opened successfully')
+
+      try {
+        console.log(`Setting control signals (DTR: ${dtrSetting.value}, RTS: ${rtsSetting.value})...`)
+        await port.value.setSignals({ dataTerminalReady: dtrSetting.value, requestToSend: rtsSetting.value })
+        console.log('Control signals set successfully')
+      } catch (err) {
+        console.warn('Failed to set control signals:', err)
+      }
 
       isConnected.value = true
       keepReading = true
@@ -85,7 +96,7 @@ export const useSerialConnection = () => {
     while (port.value && port.value.readable && keepReading) {
       try {
         reader.value = port.value.readable.getReader()
-        while (true) {
+        while (keepReading) {
           const { value, done } = await reader.value.read()
           if (done) break
 
@@ -102,7 +113,12 @@ export const useSerialConnection = () => {
           }
         }
       } catch (error) {
-        // Expected when disconnect cancels the reader
+        console.error('Serial read error:', error)
+        if (port.value && port.value.readable && keepReading) {
+          await new Promise(resolve => setTimeout(resolve, 1000))
+        } else {
+          break
+        }
       } finally {
         if (reader.value) {
           try { reader.value.releaseLock() } catch (e) {}
@@ -122,7 +138,7 @@ export const useSerialConnection = () => {
   const stopIfRunning = async () => {
     if (!activeCommand.value) return
     try {
-      await writeToSerial('stopscan\n')
+      await writeToSerial('stopscan\r\n')
       addToTerminal('> stopscan (auto)', 'command')
       activeCommand.value = null
       await new Promise(resolve => setTimeout(resolve, 300))
@@ -179,7 +195,7 @@ export const useSerialConnection = () => {
     }
 
     try {
-      await writeToSerial(command + '\n')
+      await writeToSerial(command + '\r\n')
       addToTerminal(`> ${command}`, 'command')
 
       if (isContinuous(command)) {
@@ -264,6 +280,9 @@ export const useSerialConnection = () => {
     disconnect,
     activeCommand: computed(() => activeCommand.value),
     sendCommand,
-    sendRaw
+    sendRaw,
+    baudRateSetting,
+    dtrSetting,
+    rtsSetting
   }
 }
