@@ -188,7 +188,8 @@ const executeWorkflow = () => {
     return {
       command: resolveCommandForStep(step, index, false),
       serialPayload: step.requiresSerialPayload ? serialPayloads.value[index]?.trim() : undefined,
-      payloadDelayMs: step.payloadDelayMs ?? 200
+      payloadDelayMs: step.payloadDelayMs ?? 200,
+      stepDelayMs: step.stepDelayMs
     }
   })
 

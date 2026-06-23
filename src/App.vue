@@ -223,13 +223,11 @@ const workflows = [
   {
     id: 'targeted-pmkid-sniff',
     name: 'Targeted Active PMKID Sniff',
-    description: 'Performs targeted PMKID sniffing on selected access points.',
+    description: 'Scan APs first with "scanap", note the index, then run this workflow to select and sniff PMKID.',
     steps: [
-      { command: 'scanap', description: 'Scan for access points' },
-      { command: 'list -a', description: 'List available access points' },
       {
         command: 'select -a {targets}',
-        description: 'Select target access points',
+        description: 'Select target APs by index (from your prior scan)',
         requiresInput: true,
         inputLabel: 'Target AP indices (comma-separated)',
         placeholder: '0,1,2'
@@ -241,13 +239,11 @@ const workflows = [
   {
     id: 'clone-ap-mac',
     name: 'Clone AP MAC',
-    description: 'Scan APs, select a target AP, and clone its MAC.',
+    description: 'Scan APs first with "scanap", note the index, then run this workflow to clone its MAC.',
     steps: [
-      { command: 'scanap', description: 'Scan for access points' },
-      { command: 'list -a', description: 'List available access points' },
       {
         command: 'select -a {index}',
-        description: 'Select AP index',
+        description: 'Select AP by index (from your prior scan)',
         requiresInput: true,
         inputLabel: 'AP index',
         placeholder: '0'
@@ -264,13 +260,11 @@ const workflows = [
   {
     id: 'clone-station-mac',
     name: 'Clone Station MAC',
-    description: 'Scan clients, select a station, and clone its MAC.',
+    description: 'Scan clients first with "scanall", note the index, then run this workflow to clone its MAC.',
     steps: [
-      { command: 'scanall', description: 'Scan all channels' },
-      { command: 'list -c', description: 'List clients/stations' },
       {
         command: 'select -c {index}',
-        description: 'Select station index',
+        description: 'Select station by index (from your prior scan)',
         requiresInput: true,
         inputLabel: 'Station index',
         placeholder: '0'
@@ -287,13 +281,11 @@ const workflows = [
   {
     id: 'join-network',
     name: 'Join Network',
-    description: 'Scan APs and join a network using AP index and password.',
+    description: 'Scan APs first with "scanap", note the index, then run this workflow to join the network.',
     steps: [
-      { command: 'scanap', description: 'Scan for access points' },
-      { command: 'list -a', description: 'List available access points' },
       {
         command: 'join -a {index} -p {password}',
-        description: 'Join selected AP',
+        description: 'Join selected AP (from your prior scan)',
         requiresInput: true,
         inputLabel: 'AP index',
         placeholder: '0',
@@ -339,13 +331,11 @@ const workflows = [
   {
     id: 'ap-clone-spam',
     name: 'AP Clone Spam',
-    description: 'Clones nearby APs and broadcasts them with slightly modified names.',
+    description: 'Scan APs first with "scanap", note the indices, then run this workflow to clone and spam them.',
     steps: [
-      { command: 'scanap', description: 'Scan for access points' },
-      { command: 'list -a', description: 'List available access points' },
       {
         command: 'select -a {targets}',
-        description: 'Select target access points',
+        description: 'Select target APs by index (from your prior scan)',
         requiresInput: true,
         inputLabel: 'Target AP indices (comma-separated)',
         placeholder: '0,1,2'
@@ -357,13 +347,11 @@ const workflows = [
   {
     id: 'deauth-flood',
     name: 'Deauthentication Flood',
-    description: 'Broadcasts deauthentication frames to all clients of selected APs.',
+    description: 'Scan APs first with "scanap", note the indices, then run this workflow to deauth all their clients.',
     steps: [
-      { command: 'scanap', description: 'Scan for access points' },
-      { command: 'list -a', description: 'List available access points' },
       {
         command: 'select -a {targets}',
-        description: 'Select target access points',
+        description: 'Select target APs by index (from your prior scan)',
         requiresInput: true,
         inputLabel: 'Target AP indices (comma-separated)',
         placeholder: '0,1'
@@ -375,23 +363,19 @@ const workflows = [
   {
     id: 'targeted-deauth',
     name: 'Targeted Deauthentication',
-    description: 'Targets specific stations connected to selected APs.',
+    description: 'Scan APs and clients first, note indices, then run this workflow to deauth specific stations.',
     steps: [
-      { command: 'scanap', description: 'Scan for access points' },
-      { command: 'list -a', description: 'List available access points' },
       {
         command: 'select -a {apTargets}',
-        description: 'Select target access points',
+        description: 'Select target APs by index (from your prior scanap)',
         requiresInput: true,
         inputLabel: 'Target AP indices (comma-separated)',
         placeholder: '0,1'
       },
       { command: 'list -a', description: 'Verify selected access points' },
-      { command: 'scanall', description: 'Scan for stations' },
-      { command: 'list -c', description: 'List available stations' },
       {
         command: 'select -c {staTargets}',
-        description: 'Select target stations',
+        description: 'Select target stations by index (from your prior scanall)',
         requiresInput: true,
         inputLabel: 'Target station indices (comma-separated)',
         placeholder: '0,12'
@@ -420,13 +404,11 @@ const workflows = [
   {
     id: 'signal-monitor',
     name: 'Signal Monitor',
-    description: 'Monitor signal strength of selected access points.',
+    description: 'Scan APs first with "scanap", note the indices, then run this workflow to monitor their signal.',
     steps: [
-      { command: 'scanap', description: 'Scan for access points' },
-      { command: 'list -a', description: 'List available access points' },
       {
         command: 'select -a {targets}',
-        description: 'Select target access points',
+        description: 'Select target APs by index (from your prior scan)',
         requiresInput: true,
         inputLabel: 'Target AP indices (comma-separated)',
         placeholder: '0,1'
@@ -573,7 +555,9 @@ const executeWorkflow = async (steps) => {
       await serialConnection.sendRaw(step.serialPayload)
     }
 
-    await new Promise(resolve => setTimeout(resolve, 500))
+    // Use per-step delay if defined (e.g. scan commands need more time to complete)
+    const delay = (typeof step !== 'string' && step.stepDelayMs) ? step.stepDelayMs : 500
+    await new Promise(resolve => setTimeout(resolve, delay))
   }
   selectedWorkflow.value = null
 }
